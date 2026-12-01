@@ -1,0 +1,77 @@
+name: Sincronizar Google Drive y publicar
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * * *'
+  push:
+    branches: [main]
+
+concurrency:
+  group: biblioteca-pages
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Obtener el código
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar dependencias
+        run: python -m pip install 'google-auth[requests]>=2.40,<3'
+      - name: Consultar Google Drive
+        env:
+          GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON }}
+        run: python scripts/sync_drive.py
+      - name: Detectar cambios
+        id: changes
+        shell: bash
+        run: |
+          if ! git diff --quiet -- catalog.js || [[ "${{ github.event_name }}" != "schedule" ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "No hay cambios en el catálogo."
+          fi
+      - name: Preparar sitio
+        if: steps.changes.outputs.publish == 'true'
+        run: |
+          mkdir -p _site
+          cp index.html app.js catalog.js emblema.png logo-azul.png logo-horizontal.png .nojekyll _site/
+      - name: Configurar GitHub Pages
+        if: steps.changes.outputs.publish == 'true'
+        uses: actions/configure-pages@v5
+      - name: Subir artefacto
+        if: steps.changes.outputs.publish == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Publicar
+        id: deployment
+        if: steps.changes.outputs.publish == 'true'
+        uses: actions/deploy-pages@v4
+      - name: Guardar catálogo publicado
+        if: steps.changes.outputs.publish == 'true'
+        run: |
+          if ! git diff --quiet -- catalog.js; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -- catalog.js
+            git commit -m "Sincronizar catálogo de Google Drive"
+            git push origin HEAD:main
+          fi
