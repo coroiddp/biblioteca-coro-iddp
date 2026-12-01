@@ -6,8 +6,10 @@ const state={page:'inicio',search:'',year:'Todos',selected:null,category:'Todos'
 const main=document.getElementById('main');
 const normalize=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const safe=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-const yearOf=e=>e.group===0?(e.title.match(/^\d{4}/)||[])[0]||'':'';
-const titleOf=e=>e.group===0?e.title.replace(/^\d{4}\s*-\s*/,''):e.title;
+const hymnYearPattern=/(?:\s*[-–—]\s*|\s+)([12]\d{3})\s*$|(?:\s*[-–—]\s*)?\s*\(([12]\d{3})\)\s*$/;
+const hymnYear=e=>e.group!==0&&/^\d{1,3}\s*[-–—. ]/.test(e.title)?e.title.match(hymnYearPattern):null;
+const yearOf=e=>e.group===0?(e.title.match(/^\d{4}/)||[])[0]||'':(hymnYear(e)?.[1]||hymnYear(e)?.[2]||'');
+const titleOf=e=>e.group===0?e.title.replace(/^\d{4}\s*-\s*/,''):hymnYear(e)?e.title.replace(hymnYearPattern,'').trim():e.title;
 const sort=(a,b)=>a.group===0?(Number(yearOf(b))-Number(yearOf(a))||a.title.localeCompare(b.title,'es')):a.title.localeCompare(b.title,'es',{numeric:true});
 function go(page){state.page=page;state.selected=null;state.search='';state.year='Todos';render();window.scrollTo(0,0)}
 function category(f){
@@ -29,8 +31,8 @@ function render(){
  if(state.page==='contacto'){main.innerHTML='<section class="panel info"><h1>Contacto</h1><p>Para consultas sobre el Coro General IDDP, el repertorio y los materiales de estudio, puedes escribirnos a nuestro correo electrónico institucional.</p><p><strong>Correo electrónico:</strong> <a href="mailto:coroiddp@gmail.com">coroiddp@gmail.com</a></p></section>';return}
  let group=groupPages.indexOf(state.page),isHome=group<0;
  let hero=isHome?'<section class="hero"><div><span class="eyebrow">Iglesia de Dios Pentecostal</span><h1>Biblioteca musical</h1><p>Encuentra las alabanzas, himnos, pistas vocales, tutoriales instrumentales, partituras y letras del Coro General IDDP.</p><strong>UNIDOS PARA CRISTO</strong></div><img src="logo-azul.png" alt="Emblema del Coro General IDDP"></section><div class="summary">'+groups.map((g,i)=>'<button onclick="go(\''+groupPages[i]+'\')"><strong>'+g+'</strong><span>'+catalog.filter(e=>e.group===i).reduce((s,e)=>s+e.files.length,0)+' recursos</span></button>').join('')+'</div>':'';
- let years=[...new Set(catalog.filter(e=>e.group===0).map(yearOf))].filter(Boolean).sort((a,b)=>b-a);
- main.innerHTML=hero+'<div class="sectionhead"><div><h2>'+(isHome?'Todo el repertorio':groups[group])+'</h2><p>'+(isHome?'Busca por título, número de himno o instrumento.':group===0?'Explora las alabanzas por título y año.':'Busca por título o número de himno.')+'</p></div><span id="count" class="year"></span></div><div class="filters"><input id="search" type="search" placeholder="Buscar por nombre, número o recurso…" aria-label="Buscar en el repertorio">'+(group===0?'<select id="year" aria-label="Filtrar por año"><option>Todos</option>'+years.map(y=>'<option>'+y+'</option>').join('')+'</select>':'')+'</div><div class="catalog-info">Catálogo vinculado a Google Drive · Los archivos mantienen sus permisos de acceso originales.</div><div class="catalog" id="catalog"></div>';
+ let years=[...new Set(catalog.filter(e=>e.group===group).map(yearOf))].filter(Boolean).sort((a,b)=>b-a);
+ main.innerHTML=hero+'<div class="sectionhead"><div><h2>'+(isHome?'Todo el repertorio':groups[group])+'</h2><p>'+(isHome?'Busca por título, número de himno o instrumento.':group===0?'Explora las alabanzas por título y año.':'Busca por título o número de himno.')+'</p></div><span id="count" class="year"></span></div><div class="filters"><input id="search" type="search" placeholder="Buscar por nombre, número o recurso…" aria-label="Buscar en el repertorio">'+(group>=0&&years.length?'<select id="year" aria-label="Filtrar por año"><option>Todos</option>'+years.map(y=>'<option>'+y+'</option>').join('')+'</select>':'')+'</div><div class="catalog-info">Catálogo vinculado a Google Drive · Los archivos mantienen sus permisos de acceso originales.</div><div class="catalog" id="catalog"></div>';
  document.getElementById('search').value=state.search;document.getElementById('search').oninput=e=>{state.search=e.target.value;cards()};
  let year=document.getElementById('year');if(year){year.value=state.year;year.onchange=e=>{state.year=e.target.value;cards()}}cards();
 }
@@ -38,7 +40,7 @@ function cards(){
  let group=groupPages.indexOf(state.page),q=normalize(state.search.trim());
  let rows=catalog.map((e,index)=>({...e,index})).filter(e=>(group<0||e.group===group)&&(state.year==='Todos'||yearOf(e)===state.year)&&(!q||normalize(e.title+' '+e.collection).includes(q)||e.files.some(f=>normalize(f.title+' '+f.path).includes(q)))).sort((a,b)=>a.group-b.group||sort(a,b));
  document.getElementById('count').textContent=rows.length+' entradas';
- document.getElementById('catalog').innerHTML=rows.length?rows.map(e=>'<button class="card" onclick="selectSong('+e.index+')"><div class="cardtop"><span class="note">'+(e.group===0?'♫':'♬')+'</span><span class="year">'+safe(yearOf(e)||groups[e.group])+'</span></div><h3>'+safe(titleOf(e))+'</h3>'+(e.collection?'<span class="collection">'+safe(e.collection)+'</span>':'')+'<div class="cardbottom"><span>'+e.files.length+' recurso'+(e.files.length===1?'':'s')+'</span><span class="open">Ver tema</span></div></button>').join(''):'<div class="empty">No se encontraron resultados con esos filtros.</div>';
+ document.getElementById('catalog').innerHTML=rows.length?rows.map(e=>'<button class="card" onclick="selectSong('+e.index+')"><div class="cardtop"><span class="note">'+(e.group===0?'♫':'♬')+'</span><span class="year">'+safe(e.group===0?(yearOf(e)||groups[e.group]):groups[e.group]+(yearOf(e)?' · '+yearOf(e):''))+'</span></div><h3>'+safe(titleOf(e))+'</h3>'+(e.collection?'<span class="collection">'+safe(e.collection)+'</span>':'')+'<div class="cardbottom"><span>'+e.files.length+' recurso'+(e.files.length===1?'':'s')+'</span><span class="open">Ver tema</span></div></button>').join(''):'<div class="empty">No se encontraron resultados con esos filtros.</div>';
 }
 function selectSong(index){state.selected=index;state.category='Todos';state.resourceSearch='';render();window.scrollTo(0,0)}
 function detail(){
