@@ -25,11 +25,11 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Obtener el código
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           ref: main
       - name: Configurar Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Instalar dependencias
@@ -55,16 +55,17 @@ jobs:
           cp index.html app.js catalog.js emblema.png logo-azul.png logo-horizontal.png .nojekyll _site/
       - name: Configurar GitHub Pages
         if: steps.changes.outputs.publish == 'true'
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6.0.0
       - name: Subir artefacto
         if: steps.changes.outputs.publish == 'true'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: _site
+          include-hidden-files: true
       - name: Publicar
         id: deployment
         if: steps.changes.outputs.publish == 'true'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5.0.1
       - name: Guardar catálogo publicado
         if: steps.changes.outputs.publish == 'true'
         run: |
