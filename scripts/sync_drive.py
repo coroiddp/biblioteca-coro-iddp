@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 from collections import defaultdict
 from pathlib import Path
 from urllib.parse import quote
@@ -16,6 +17,30 @@ ROOTS = (
 FOLDER = "application/vnd.google-apps.folder"
 FIELDS = "id,name,mimeType,parents,size,webViewLink,resourceKey,trashed"
 API = "https://www.googleapis.com/drive/v3/files"
+
+
+# A preparation marker excludes the folder and its entire subtree from the public index.
+STATUS_SUFFIX = re.compile(
+    r"(?:\s*[-–—]\s*|\s+)(preparacion|prioritario)\s*$|"
+    r"(?:\s*[-–—]\s*)?\s*\((preparacion|prioritario)\)\s*$"
+)
+
+
+def in_preparation(name):
+    name = "".join(
+        c for c in unicodedata.normalize("NFD", name.casefold())
+        if not unicodedata.combining(c)
+    ).strip()
+    while name:
+        if name == "preparacion":
+            return True
+        match = STATUS_SUFFIX.search(name)
+        if not match:
+            return False
+        if (match.group(1) or match.group(2)) == "preparacion":
+            return True
+        name = name[:match.start()].strip()
+    return False
 
 
 def request_json(session, url, params):
@@ -47,7 +72,8 @@ def list_tree(session):
         if item.get("mimeType") != FOLDER or item.get("trashed"):
             raise RuntimeError("An authorized root folder is unavailable")
         nodes[root_id] = item
-        frontier.append(root_id)
+        if not in_preparation(item["name"]):
+            frontier.append(root_id)
     visited = set()
     while frontier:
         pending = sorted(set(frontier) - visited)
@@ -75,7 +101,8 @@ def list_tree(session):
                     nodes[item_id] = item
                     for parent in parents:
                         children[parent].add(item_id)
-                    if item["mimeType"] == FOLDER and item_id not in visited:
+                    if (item["mimeType"] == FOLDER and item_id not in visited
+                            and not in_preparation(item["name"])):
                         frontier.append(item_id)
                 token = data.get("nextPageToken")
                 if not token:
@@ -100,7 +127,11 @@ def url_for(item):
 
 def make_catalog(nodes, children):
     def ordered(parent):
-        return sorted(children.get(parent, ()), key=lambda i: (nodes[i]["name"].casefold(), i))
+        return sorted(
+            (i for i in children.get(parent, ())
+             if not (nodes[i]["mimeType"] == FOLDER and in_preparation(nodes[i]["name"]))),
+            key=lambda i: (nodes[i]["name"].casefold(), i),
+        )
 
     def files_in(folder_id):
         result, visited = [], set()
@@ -132,6 +163,8 @@ def make_catalog(nodes, children):
             "collection": collection, "url": url_for(item), "files": files,
         })
     for group, (root_id, _) in enumerate(ROOTS):
+        if in_preparation(nodes[root_id]["name"]):
+            continue
         items = ordered(root_id)
         if any(nodes[i]["mimeType"] != FOLDER for i in items):
             entry(root_id, group, title="Material general", direct_only=True)
@@ -169,7 +202,8 @@ def main():
     nodes, children = list_tree(session)
     catalog = make_catalog(nodes, children)
     count = sum(len(e["files"]) for e in catalog)
-    if not catalog or not count:
+    excluded = any(item["mimeType"] == FOLDER and in_preparation(item["name"]) for item in nodes.values())
+    if (not catalog or not count) and not excluded:
         raise RuntimeError("Catalog unexpectedly empty; existing catalog preserved")
     output = "window.CATALOG = " + json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029") + ";\n"
     target = Path("catalog.js")
